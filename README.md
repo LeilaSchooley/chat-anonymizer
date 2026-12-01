@@ -26,6 +26,16 @@ Uses Python 3.12 (pinned). No need to activate a venv — prefix commands with `
 
 ## Usage
 
+### Desktop app
+
+Run `./run.ps1` (or `uv run chat-anonymizer-gui`) and drop a `.txt`, `.chat`,
+`.log`, or `.csv` chat export onto the window. The GUI performs all work locally,
+creates a uniquely named sibling output, and never overwrites the source.
+
+Keyword removal is literal, case-insensitive and whole-word by default: removing
+`John` does not remove `Johnson`. Disable **Whole word only** to request substring
+matching. It changes plain-text content only, retaining the rest of each export.
+
 ```powershell
 # Anonymize a file (writes beside input by default)
 uv run python -m src.cli path\to\chat.txt

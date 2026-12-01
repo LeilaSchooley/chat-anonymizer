@@ -10,13 +10,13 @@ $uv = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 if ($uv) {
-    & $uv run python -m src.cli @args
+    & $uv run python -m src.gui @args
     exit $LASTEXITCODE
 }
 
 $venvPython = Join-Path $root ".venv\Scripts\python.exe"
 if (Test-Path $venvPython) {
-    & $venvPython -m src.cli @args
+    & $venvPython -m src.gui @args
     exit $LASTEXITCODE
 }
 
