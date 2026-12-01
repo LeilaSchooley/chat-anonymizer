@@ -31,7 +31,17 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Chat Anonymizer")
-        root.geometry("1100x720")
+        root.geometry("1180x760")
+        root.minsize(900, 620)
+        style = ttk.Style(root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("Title.TLabel", font=("Segoe UI", 16, "bold"))
+        style.configure("Subtitle.TLabel", foreground="#5f6b76")
+        style.configure("Section.TLabelframe", padding=8)
+        style.configure("Section.TLabelframe.Label", font=("Segoe UI", 10, "bold"))
         self.events = queue.Queue()
         self.import_snapshot = None
         self.import_documents = []
@@ -55,7 +65,11 @@ class App:
         self.workbook_sheet = tk.StringVar(value='')
         self.loaded_sheet = ''
         self.status = tk.StringVar(value="Paste text, open files, or drop files into the input box. Processing stays local.")
-        toolbar = ttk.Frame(root, padding=10)
+        header = ttk.Frame(root, padding=(16, 14, 16, 8))
+        header.pack(fill="x")
+        ttk.Label(header, text="Chat Anonymizer", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text="Clean sensitive data locally before you share it.", style="Subtitle.TLabel").pack(anchor="w", pady=(2, 0))
+        toolbar = ttk.Frame(root, padding=(16, 4, 16, 8))
         toolbar.pack(fill="x")
         ttk.Button(toolbar, text="Open files", command=self.open_file).pack(side="left")
         ttk.Button(toolbar, text="Open folder", command=self.open_folder).pack(side="left", padx=5)
@@ -66,7 +80,7 @@ class App:
         self.run_button.pack(side="left")
         ttk.Button(toolbar, text="Copy output", command=self.copy).pack(side="right")
         ttk.Button(toolbar, text="Save output", command=self.save).pack(side="right", padx=10)
-        options = ttk.Frame(root, padding=(10, 0, 10, 10))
+        options = ttk.LabelFrame(root, text="Mode options", style="Section.TLabelframe", padding=8)
         self.json_options = options
         options.pack(fill="x")
         ttk.Label(options, text="JSON keys (comma-separated, case-sensitive):").pack(side="left")
@@ -74,7 +88,7 @@ class App:
         self.auto_checkbox = ttk.Checkbutton(root, text="Automatically detect credentials in JSON (names, values, and context)",
                         variable=self.auto_sensitive)
         self.auto_checkbox.pack(anchor="w", padx=10)
-        self.csv_options = ttk.Frame(root, padding=10)
+        self.csv_options = ttk.LabelFrame(root, text="Table options", style="Section.TLabelframe", padding=8)
         self.workbook_options = ttk.Frame(self.csv_options)
         ttk.Label(self.workbook_options, text='Worksheet:').pack(side='left')
         self.sheet_picker = ttk.Combobox(self.workbook_options, textvariable=self.workbook_sheet,
@@ -97,13 +111,13 @@ class App:
         ttk.Combobox(csv_fields, textvariable=self.csv_delimiter, state='readonly', width=12,
                      values=list(DELIMITERS)).pack(side='left', padx=8)
         ttk.Label(self.csv_options, text='Only selected cells change. Column numbers start at 1; order controls refer to your export layout.').pack(anchor='w', pady=(6, 0))
-        import_settings = ttk.Frame(root, padding=(10, 4))
+        import_settings = ttk.LabelFrame(root, text="Import", style="Section.TLabelframe", padding=8)
         import_settings.pack(fill='x')
         ttk.Label(import_settings, text='Text file encoding:').pack(side='left')
         ttk.Combobox(import_settings, textvariable=self.text_encoding, state='readonly', width=16,
                      values=list(TEXT_ENCODINGS)).pack(side='left', padx=8)
         ttk.Label(import_settings, text='Auto reads UTF-8 and Unicode BOMs. For older exports choose Windows-1252 before opening.').pack(side='left')
-        settings = ttk.Frame(root, padding=10)
+        settings = ttk.LabelFrame(root, text="Credential policy", style="Section.TLabelframe", padding=8)
         self.credential_settings = settings
         settings.pack(fill="x")
         ttk.Label(settings, text="Credential action:").pack(side="left")
@@ -113,6 +127,7 @@ class App:
         ttk.Spinbox(settings, textvariable=self.threshold, from_=0, to=1, increment=0.05, width=6).pack(side="left", padx=8)
         ttk.Button(settings, text="Load credential policy", command=self.load_settings).pack(side="left")
         ttk.Button(settings, text="Redaction settings", command=self.redaction_settings).pack(side="left", padx=8)
+        ttk.Button(settings, text="Copy settings", command=self.copy_settings).pack(side="left")
         ttk.Label(settings, text="Proxy privacy:").pack(side="left", padx=(12, 4))
         ttk.Combobox(settings, textvariable=self.proxy_mode, state="readonly", width=10,
                      values=["standard", "strict"]).pack(side="left")
@@ -435,6 +450,31 @@ class App:
     def copy(self):
         self.root.clipboard_clear()
         self.root.clipboard_append(self.output.get("1.0", "end-1c"))
+
+    def copy_settings(self):
+        """Copy configuration only, never the input or redacted output."""
+        settings = {
+            "mode": self.mode.get(),
+            "keys": [key.strip() for key in self.keys.get().split(",") if key.strip()],
+            "action": self.action.get(),
+            "threshold": self.threshold.get(),
+            "proxy_mode": self.proxy_mode.get(),
+            "auto_sensitive_json": self.auto_sensitive.get(),
+            "chat_pii": self.chat_pii.get(),
+            "disabled_categories": [key for key, variable in self.categories.items() if not variable.get()],
+            "csv": {
+                "emails": self.csv_emails.get(),
+                "uuid_column": self.csv_uuid.get(),
+                "order_id_column": self.csv_order_id.get(),
+                "header": self.csv_header.get(),
+                "columns": self.csv_columns.get(),
+                "delimiter": self.csv_delimiter.get(),
+            },
+            "text_encoding": self.text_encoding.get(),
+        }
+        self.root.clipboard_clear()
+        self.root.clipboard_append(json.dumps(settings, indent=2, sort_keys=True))
+        self.status.set("Settings copied to clipboard. Input and output were not copied.")
 
     def save(self):
         csv_mode = self.mode.get() == 'CSV / TSV columns'

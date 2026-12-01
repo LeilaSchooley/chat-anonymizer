@@ -11,8 +11,9 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0) { throw 'Build dependency installation failed' }
 }
 $packArgs = @('--noconfirm', '--onedir', '--windowed', '--name', 'ChatAnonymizer', '--distpath', $DistRoot,
+    '--exclude-module', 'tkinter', '--exclude-module', 'tkinterdnd2', '--exclude-module', 'pytest',
     '--collect-data', 'spacy', '--collect-data', 'presidio_analyzer', '--collect-data', 'presidio_anonymizer',
-    '--collect-all', 'en_core_web_sm', '--collect-data', 'tldextract', '--collect-all', 'tkinterdnd2',
+    '--collect-all', 'en_core_web_sm', '--collect-data', 'tldextract',
     '--copy-metadata', 'en_core_web_sm', '--collect-all', 'python_calamine',
     '--add-data', 'tests/fixtures/workbook.xlsx;selftest')
 if ($Clean) { $packArgs += '--clean' }

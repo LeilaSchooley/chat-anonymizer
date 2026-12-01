@@ -78,6 +78,27 @@ class ChatAnonymizer:
         return placeholder
 
     def anonymize(self, text: str) -> AnonymizeResult:
+        """Anonymize text, chunking oversized chats at line boundaries."""
+        limit = 800_000
+        if len(text) <= limit:
+            return self._anonymize_single(text)
+        chunks: list[str] = []
+        remaining = text
+        while len(remaining) > limit:
+            cut = remaining.rfind("\n", 0, limit)
+            if cut <= 0:
+                cut = limit
+            chunks.append(remaining[:cut])
+            remaining = remaining[cut:]
+        chunks.append(remaining)
+        results = [self._anonymize_single(chunk) for chunk in chunks]
+        return AnonymizeResult(
+            text="".join(result.text for result in results),
+            entities_found=[finding for result in results for finding in result.entities_found],
+            mapping=dict(self.mapping),
+        )
+
+    def _anonymize_single(self, text: str) -> AnonymizeResult:
         credentials = self.credential_engine.detect_text(text)
         self.credential_engine.apply_text(text, credentials)  # Enforce blocking before PII processing.
         text = preprocess_chat(
