@@ -236,3 +236,30 @@ class TestAnonymizeIntegration:
         assert "REMOTE_DESKTOP_ID" in types
         assert "API_KEY" in types
         assert "SENSITIVE_URL" in types
+
+
+def test_detect_chunks_long_text_and_keeps_offsets(monkeypatch):
+    import src.detectors as detectors
+
+    monkeypatch.setattr(detectors, "CHUNK_SIZE", 300)
+    monkeypatch.setattr(detectors, "CHUNK_OVERLAP", 20)
+    text = ("synthetic filler line\n" * 30 + "Email synthetic@example.test\n" + "more filler\n" * 30)
+    results = detectors.detect(text, entities=["EMAIL_ADDRESS"])
+    emails = [result for result in results if result.entity_type == "EMAIL_ADDRESS"]
+    assert emails
+    assert text[emails[0].start:emails[0].end] == "synthetic@example.test"
+
+
+def test_detect_reports_chunk_progress(monkeypatch):
+    import src.detectors as detectors
+
+    monkeypatch.setattr(detectors, "CHUNK_SIZE", 300)
+    monkeypatch.setattr(detectors, "CHUNK_OVERLAP", 20)
+    events = []
+    text = "synthetic chat line\n" * 100
+    detectors.detect(text, entities=["EMAIL_ADDRESS"], progress=lambda done, total: events.append((done, total)))
+    assert events
+    total = events[0][1]
+    assert total > 1
+    assert events[0] == (0, total)
+    assert events[-1] == (total, total)

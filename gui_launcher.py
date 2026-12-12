@@ -24,6 +24,14 @@ if __name__ == "__main__":
                 root.update()
                 time.sleep(0.02)
             assert json.loads(app.output.get('1.0', 'end-1c')) == {"twocaptcha_apikey":"[REDACTED]","count":2}
+            stage = "auto mode detection"
+            app.mode.set('Auto (detect from input)')
+            app.input.delete('1.0', 'end')
+            app.input.insert('1.0', 'record\ta@example.test\n1\tb@example.test')
+            assert app.current_mode() == 'CSV / TSV columns'
+            app.input.delete('1.0', 'end')
+            app.input.insert('1.0', 'PROXY_PASSWORD=synthetic\nPROXY_URL=socks5://127.0.0.1:1080')
+            assert app.current_mode() == 'Credentials in text / config'
             stage = "GUI five-file drop"
             from tempfile import TemporaryDirectory
             from pathlib import Path
@@ -118,10 +126,18 @@ if __name__ == "__main__":
             stage = "chat model and credentials"
             assert "synthetic-key" not in ChatAnonymizer().anonymize("twocaptcha_apikey: synthetic-key").text
             assert "synthetic@example.com" not in ChatAnonymizer().anonymize("Email synthetic@example.com").text
-        except Exception:
+            stage = "large chat chunking"
+            long_chat = "synthetic chat line\n" * 6200 + "Email synthetic@example.test\n"
+            assert "synthetic@example.test" not in ChatAnonymizer(dedupe_lines=False).anonymize(long_chat).text
+        except Exception as exc:
             if len(sys.argv) > 2:
                 from pathlib import Path
-                Path(sys.argv[2]).write_text(f"Executable self-test failed at: {stage}. Input omitted.\n", encoding="utf-8")
+                import traceback
+                Path(sys.argv[2]).write_text(
+                    f"Executable self-test failed at: {stage}. {type(exc).__name__}: {exc}\n"
+                    + traceback.format_exc(),
+                    encoding="utf-8",
+                )
             sys.exit(1)
     else:
         main()

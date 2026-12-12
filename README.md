@@ -29,18 +29,35 @@ Uses Python 3.12 (pinned). No need to activate a venv — prefix commands with `
 ### Desktop GUI and Windows executable
 
 Run `uv run python -m src.gui` (or `python gui_launcher.py` for JSON-only
-usage without the chat dependencies). Paste input or open a UTF-8 file, choose
-a mode, then click **Redact**. Copy or save the output from the window.
+usage without the chat dependencies). Paste input or open a UTF-8 file, then
+click **Redact**. The default **Auto** mode picks a mode from the pasted content;
+choose a mode explicitly to override it. Copy or save the output from the window.
 Drop multiple files directly into the left input box, or select several with
-**Open files**. JSON imports are pretty-printed and combined into one valid JSON
-array, with one entry per document in supplied order (a single document keeps its
-original root type). Additional drops append entries without flattening arrays or
-merging overlapping keys. Comments and trailing commas are repaired automatically;
-review the left preview before redacting. **Polish JSON** also formats pasted JSON
-or combines pasted JSON documents. Duplicate keys and other invalid syntax are
+**Open files**. Ctrl+Enter redacts, Ctrl+O opens files, Ctrl+S saves the output,
+and Ctrl+Shift+C copies it. The toolbar only shows the options that apply to the
+selected mode. Redacting an empty input shows a hint instead of an error, and an
+unexpected failure names the error type without echoing the input. JSON imports
+are pretty-printed and combined into one valid JSON array, with one entry per
+document in supplied order (a single document keeps its original root type).
+Additional drops append entries without flattening arrays or merging overlapping
+keys. Comments and trailing commas are repaired automatically;
+review the left preview before redacting. Long chats (over 120,000 characters) are
+analyzed in chunks at line boundaries, so multi-megabyte exports work; a large run
+can take a minute. While it runs, the status bar shows an animated progress bar
+with part-by-part progress, the window title tracks the part, and the panel
+headers show character counts. A finished run reports its duration. **Polish JSON**
+also formats pasted JSON or combines pasted JSON documents. Duplicate keys and other invalid syntax are
 rejected rather than guessing values. Mixed text/JSON files stack in text/config
 mode. A failed import leaves the input intact. Original files are never rewritten.
 
+- **Auto (detect from input)** is the default. It classifies pasted text locally:
+  valid JSON and JSON Lines use **JSON values under keys**, a tab-separated table
+  or one with three or more columns uses **CSV / TSV columns**, a block of
+  `KEY=value` / `Key: value` assignments uses **Credentials in text / config**,
+  and everything else uses **Chat PII**. Two-column comma, semicolon, or pipe
+  tables stay in **Chat PII** so prose with commas is not mistaken for a table;
+  pick **CSV / TSV columns** for those. The selector stays on Auto, so the next
+  paste is classified again.
 - **JSON values under keys** detects credential names, formats, and context at
   every nesting level. Selected scalar values become `"[REDACTED]"`. For example,
   `{"api_key":"fake-secret","count":2}` becomes
@@ -72,8 +89,10 @@ mode. A failed import leaves the input intact. Original files are never rewritte
 
 ### File imports
 
-The Windows app supports these input formats through **Open files** and
-drag-and-drop:
+The app supports these input formats through **Open files** and drag-and-drop.
+On Linux, drag-and-drop needs an X11 session: GNOME Wayland does not pass file
+drops from Files into Tk (XWayland) windows. There, copy the files in Files
+(Ctrl+C) and press Ctrl+V in the input box, or use **Open files** (Ctrl+O).
 
 | Input | Extensions | Import behavior |
 | --- | --- | --- |

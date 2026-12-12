@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.credentials import CredentialEngine, CredentialPolicy, DetectionError
-from src.file_inputs import read_file_batch
+from src.file_inputs import clipboard_paths, read_file_batch
 from src.gui import App, create_root
 from src.json_redactor import redact_json_documents
 
@@ -372,6 +372,147 @@ def test_workbook_save_cannot_overwrite_original(app, tmp_path, monkeypatch):
     app.save()
     assert source.read_bytes() == before
     assert errors
+
+
+def test_empty_input_shows_hint_instead_of_error(app, monkeypatch):
+    errors = []
+    monkeypatch.setattr('src.gui.messagebox.showerror', lambda *args: errors.append(args))
+    app.redact()
+    assert not errors
+    assert app.status.get().startswith('Nothing to redact')
+
+
+def test_auto_mode_detects_pasted_table_and_shows_table_options(app):
+    from src.input_detection import AUTO_MODE, TABLE_MODE
+    app.mode.set(AUTO_MODE)
+    app.input.insert('1.0', 'record,order,email,amount\nid,1001,a@example.test,14999')
+    app.autodetect()
+    assert app.current_mode() == TABLE_MODE
+    assert app.csv_options.winfo_manager() == 'pack'
+    assert not app.credential_settings.winfo_manager()
+    assert app.status.get().startswith('Detected')
+    app.csv_header.set(True)
+    app.redact()
+    wait_for_output(app.root, app)
+    assert 'a@example.test' not in app.output.get('1.0', 'end-1c')
+
+
+def test_auto_mode_detects_json_and_stays_auto(app):
+    from src.input_detection import AUTO_MODE, JSON_MODE
+    app.mode.set(AUTO_MODE)
+    app.input.insert('1.0', '{"token":"synthetic","count":2}')
+    assert app.current_mode() == JSON_MODE
+    app.redact()
+    wait_for_output(app.root, app)
+    assert json.loads(app.output.get('1.0', 'end-1c')) == {'token': '[REDACTED]', 'count': 2}
+    assert app.mode.get() == AUTO_MODE
+
+
+def test_progress_bar_lifecycle(app):
+    assert not app.progress_bar.winfo_manager()
+    app.start_progress()
+    assert not app.progress_bar.winfo_manager()  # short runs do not flash the bar
+    app.show_progress(2, 5)
+    assert app.progress_bar.winfo_manager() == 'pack'
+    assert str(app.copy_button['state']) == 'disabled'
+    app.show_progress(2, 5)
+    assert int(float(app.progress_bar['value'])) == 2
+    assert int(float(app.progress_bar['maximum'])) == 5
+    app.stop_progress()
+    assert not app.progress_bar.winfo_manager()
+    assert str(app.copy_button['state']) == 'normal'
+
+
+def test_panel_titles_report_character_counts(app):
+    app.input.insert('1.0', 'abc')
+    app.update_counts()
+    assert '3 chars' in app.input_title.get()
+    app.output.configure(state='normal')
+    app.output.delete('1.0', 'end')
+    app.output.insert('1.0', 'hello')
+    app.output.configure(state='disabled')
+    app.update_counts()
+    assert '5 chars' in app.output_title.get()
+
+
+def test_text_import_keeps_auto_and_detects_chat(app, tmp_path):
+    from src.input_detection import AUTO_MODE
+    app.mode.set(AUTO_MODE)
+    path = tmp_path / 'chat.txt'
+    path.write_text('[12:30] Alice: hello\n[12:31] Bob: hi there\n', encoding='utf-8')
+    assert app.add_files([str(path)])
+    assert app.mode.get() == AUTO_MODE
+    assert app.current_mode() == 'Chat PII'
+    assert 'Detected Chat PII' in app.status.get()
+
+
+def test_clipboard_paths_accept_uri_lists_and_plain_paths(tmp_path):
+    first = tmp_path / 'copied file.json'
+    first.write_text('{}')
+    second = tmp_path / 'second.txt'
+    second.write_text('synthetic')
+    uri_list = f"copy\r\nfile://{first}\r\nfile://{second}\r\n"
+    assert clipboard_paths(uri_list) == [str(first), str(second)]
+    assert clipboard_paths(f"{first}\r\n{second}") == [str(first), str(second)]
+    assert clipboard_paths(f"plain text\r\n{first}") == []
+    assert clipboard_paths('file:///not/here.json') == []
+    assert clipboard_paths('https://example.test/x') == []
+
+
+def test_paste_of_copied_files_imports_them(app, tmp_path, monkeypatch):
+    path = tmp_path / 'copied.json'
+    path.write_text('{"token":"synthetic"}')
+    monkeypatch.setattr(app.root, 'clipboard_get', lambda **kwargs: 'file://' + str(path) + '\r\n')
+    assert app.on_paste() == 'break'
+    assert json.loads(app.input.get('1.0', 'end-1c')) == {'token': 'synthetic'}
+
+
+def test_paste_imports_plain_paths_copied_by_the_file_manager(app, tmp_path, monkeypatch):
+    # GNOME Files puts a plain path on STRING and the URI list on text/uri-list.
+    path = tmp_path / 'chat.txt'
+    path.write_text('Email synthetic@example.test')
+    monkeypatch.setattr(app.root, 'clipboard_get', lambda **kwargs: str(path))
+    assert app.on_paste() == 'break'
+    assert app.input.get('1.0', 'end-1c') == 'Email synthetic@example.test'
+
+
+def test_paste_reads_uri_list_target_when_string_is_missing(app, tmp_path, monkeypatch):
+    import tkinter as tk
+    path = tmp_path / 'uri list.json'
+    path.write_text('{}')
+    payload = f'file://{path}\r\n'
+
+    def fake_get(**kwargs):
+        if not kwargs:
+            raise tk.TclError('CLIPBOARD selection does not exist or form "STRING" not defined')
+        return ' '.join(hex(ord(character)) for character in payload)
+
+    monkeypatch.setattr(app.root, 'clipboard_get', fake_get)
+    assert list(app.clipboard_values()) == [payload]
+    assert app.on_paste() == 'break'
+    assert app.input.get('1.0', 'end-1c')
+
+
+def test_paste_of_plain_text_keeps_normal_insert(app, monkeypatch):
+    monkeypatch.setattr(app.root, 'clipboard_get', lambda **kwargs: 'plain text')
+    assert app.on_paste() is None
+
+
+def test_explicit_mode_ignores_autodetect(app):
+    app.mode.set('Chat PII')
+    app.input.insert('1.0', '{"token":"synthetic"}')
+    before = app.status.get()
+    app.autodetect()
+    assert app.mode.get() == 'Chat PII'
+    assert app.status.get() == before
+
+
+def test_unexpected_failure_message_hides_input():
+    from src.gui import failure_text
+    message = failure_text(ValueError('synthetic-secret-value'))
+    assert 'synthetic-secret-value' not in message
+    assert 'ValueError' in message
+    assert 'not saved or included in diagnostics' in message
 
 
 def test_sheet_cannot_switch_during_redaction(app):

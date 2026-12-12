@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from src.credentials import DetectionError
 from src.spreadsheet_inputs import TABLE_SUFFIXES, WORKBOOK_SUFFIXES
@@ -41,6 +42,35 @@ def read_text_file(path, encoding='Auto'):
         raise
     except (OSError, UnicodeError, KeyError):
         raise DetectionError('Could not read the file. Choose the correct text encoding or use a supported workbook.') from None
+
+
+def clipboard_paths(text):
+    """Decode a copied file list, or the plain paths some file managers copy.
+
+    Every line must be a file path so pasted prose that happens to mention one
+    absolute path is still pasted as text. A leading copy/cut marker from
+    x-special/gnome-copied-files is ignored.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and lines[0] in ('copy', 'cut'):
+        lines = lines[1:]
+    paths = []
+    for line in lines:
+        if line.startswith('#'):
+            continue
+        if line.lower().startswith('file://'):
+            parts = urlsplit(line)
+            if parts.scheme != 'file' or parts.netloc not in ('', 'localhost'):
+                return []
+            path = Path(unquote(parts.path))
+        elif line.startswith(('/', '~')):
+            path = Path(line).expanduser()
+        else:
+            return []
+        if not path.exists():
+            return []
+        paths.append(str(path))
+    return paths
 
 
 def folder_files(directory):

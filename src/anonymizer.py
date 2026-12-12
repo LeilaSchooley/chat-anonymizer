@@ -77,7 +77,7 @@ class ChatAnonymizer:
         self.mapping[key] = placeholder
         return placeholder
 
-    def anonymize(self, text: str) -> AnonymizeResult:
+    def anonymize(self, text: str, progress=None) -> AnonymizeResult:
         credentials = self.credential_engine.detect_text(text)
         self.credential_engine.apply_text(text, credentials)  # Enforce blocking before PII processing.
         text = preprocess_chat(
@@ -91,6 +91,7 @@ class ChatAnonymizer:
             include_ticket_ids=self.include_ticket_ids,
             score_threshold=self.score_threshold,
             credential_policy=self.credential_engine.policy,
+            progress=progress,
         )
 
         # Prefer higher score, then longer span, then earlier start when resolving overlaps.

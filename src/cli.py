@@ -92,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(args)
     except Exception as exc:
-        message = str(exc) if isinstance(exc, DetectionError) else "Processing failed; input is omitted from diagnostics."
+        message = str(exc) if isinstance(exc, DetectionError) else (
+            f"Processing failed ({type(exc).__name__}); input is omitted from diagnostics.")
         print(f"error: {message}", file=sys.stderr)
         return 1
 

@@ -486,6 +486,28 @@ def _is_denied_person(text: str, result) -> bool:
     return value in _PERSON_DENYLIST
 
 
+# spaCy refuses a single document above 1,000,000 characters and needs roughly
+# 1GB of temporary memory per 100,000 characters. Analyze long inputs in chunks
+# and move spans back to document offsets.
+CHUNK_SIZE = 120_000
+CHUNK_OVERLAP = 200
+
+
+def _text_chunks(text: str):
+    """Split at newlines (then spaces) with a small overlap for seam coverage."""
+    start = 0
+    while start < len(text):
+        end = min(start + CHUNK_SIZE, len(text))
+        if end < len(text):
+            cut = text.rfind("\n", start + CHUNK_SIZE // 2, end)
+            if cut == -1:
+                cut = text.rfind(" ", start + CHUNK_SIZE // 2, end)
+            if cut != -1:
+                end = cut + 1
+        yield start, text[start:min(end + CHUNK_OVERLAP, len(text))]
+        start = end
+
+
 def detect(
     text: str,
     *,
@@ -494,19 +516,53 @@ def detect(
     include_ticket_ids: bool = False,
     score_threshold: float = 0.4,
     credential_policy=None,
+    progress=None,
 ):
-    """Run PII / secret detection and return Presidio RecognizerResult list."""
+    """Run PII / secret detection and return Presidio RecognizerResult list.
+
+    ``progress(done, total)`` is called once per analyzed chunk for long inputs.
+    """
     analyzer = get_analyzer(include_ticket_ids=include_ticket_ids, credential_policy=credential_policy)
     entity_list = list(entities) if entities is not None else list(DEFAULT_ENTITIES)
     if include_ticket_ids and "TICKET_ID" not in entity_list:
         entity_list.append("TICKET_ID")
 
-    results = analyzer.analyze(
-        text=text,
-        language=language,
-        entities=entity_list,
-        score_threshold=score_threshold,
-    )
+    def analyze(source):
+        return analyzer.analyze(
+            text=source,
+            language=language,
+            entities=entity_list,
+            score_threshold=score_threshold,
+        )
+
+    chunked = len(text) > CHUNK_SIZE
+    if not chunked:
+        results = analyze(text)
+    else:
+        chunks = list(_text_chunks(text))
+        if progress:
+            progress(0, len(chunks))
+        results = []
+        for done, (offset, chunk) in enumerate(chunks, 1):
+            for result in analyze(chunk):
+                results.append(RecognizerResult(
+                    entity_type=result.entity_type,
+                    start=result.start + offset,
+                    end=result.end + offset,
+                    score=result.score,
+                    analysis_explanation=result.analysis_explanation,
+                    recognition_metadata=result.recognition_metadata,
+                ))
+            if progress:
+                progress(done, len(chunks))
+        seen = set()
+        unique = []
+        for result in results:
+            key = (result.entity_type, result.start, result.end)
+            if key not in seen:
+                seen.add(key)
+                unique.append(result)
+        results = unique
     # The shared connection policy owns proxy URL/endpoint privacy; do not let
     # generic IP/URL recognizers override standard mode or collapse a whole URL.
     from src.credentials import CredentialEngine
