@@ -1,6 +1,7 @@
 """Read a dropped batch atomically and stack input contents without headers."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -44,12 +45,34 @@ def read_text_file(path, encoding='Auto'):
         raise DetectionError('Could not read the file. Choose the correct text encoding or use a supported workbook.') from None
 
 
+_DRIVE_PATH = re.compile(r'^[A-Za-z]:[\\/]')
+_URI_DRIVE_PATH = re.compile(r'^/[A-Za-z]:/')
+
+
+def _file_uri_path(line):
+    """Turn a file:// URI into a Path, including Windows drive forms."""
+    parts = urlsplit(line)
+    if parts.scheme != 'file':
+        return None
+    if parts.netloc and parts.netloc != 'localhost':
+        # file://C:/path puts the drive in the authority; UNC shares are not files.
+        if not re.fullmatch(r'[A-Za-z]:', parts.netloc):
+            return None
+        return Path(unquote(parts.netloc + parts.path))
+    path = unquote(parts.path)
+    # file:///C:/path yields /C:/path; drop the leading slash for Windows.
+    if _URI_DRIVE_PATH.match(path):
+        path = path[1:]
+    return Path(path)
+
+
 def clipboard_paths(text):
     """Decode a copied file list, or the plain paths some file managers copy.
 
     Every line must be a file path so pasted prose that happens to mention one
     absolute path is still pasted as text. A leading copy/cut marker from
-    x-special/gnome-copied-files is ignored.
+    x-special/gnome-copied-files is ignored. Both POSIX and Windows paths are
+    accepted because the same code runs on Linux, macOS, and Windows.
     """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if lines and lines[0] in ('copy', 'cut'):
@@ -59,15 +82,12 @@ def clipboard_paths(text):
         if line.startswith('#'):
             continue
         if line.lower().startswith('file://'):
-            parts = urlsplit(line)
-            if parts.scheme != 'file' or parts.netloc not in ('', 'localhost'):
-                return []
-            path = Path(unquote(parts.path))
-        elif line.startswith(('/', '~')):
+            path = _file_uri_path(line)
+        elif line.startswith(('/', '~')) or _DRIVE_PATH.match(line):
             path = Path(line).expanduser()
         else:
             return []
-        if not path.exists():
+        if path is None or not path.exists():
             return []
         paths.append(str(path))
     return paths

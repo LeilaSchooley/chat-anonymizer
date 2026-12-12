@@ -451,7 +451,7 @@ def test_clipboard_paths_accept_uri_lists_and_plain_paths(tmp_path):
     first.write_text('{}')
     second = tmp_path / 'second.txt'
     second.write_text('synthetic')
-    uri_list = f"copy\r\nfile://{first}\r\nfile://{second}\r\n"
+    uri_list = f"copy\r\n{first.as_uri()}\r\n{second.as_uri()}\r\n"
     assert clipboard_paths(uri_list) == [str(first), str(second)]
     assert clipboard_paths(f"{first}\r\n{second}") == [str(first), str(second)]
     assert clipboard_paths(f"plain text\r\n{first}") == []
@@ -459,10 +459,19 @@ def test_clipboard_paths_accept_uri_lists_and_plain_paths(tmp_path):
     assert clipboard_paths('https://example.test/x') == []
 
 
+def test_file_uri_paths_handle_windows_drive_letters():
+    from pathlib import Path
+    from src.file_inputs import _file_uri_path
+    assert _file_uri_path('file:///C:/Users/runner/chat.txt') == Path('C:/Users/runner/chat.txt')
+    assert _file_uri_path('file://C:/Users/runner/chat.txt') == Path('C:/Users/runner/chat.txt')
+    assert _file_uri_path('file:///home/runner/chat.txt') == Path('/home/runner/chat.txt')
+    assert _file_uri_path('file://server/share/chat.txt') is None
+
+
 def test_paste_of_copied_files_imports_them(app, tmp_path, monkeypatch):
     path = tmp_path / 'copied.json'
     path.write_text('{"token":"synthetic"}')
-    monkeypatch.setattr(app.root, 'clipboard_get', lambda **kwargs: 'file://' + str(path) + '\r\n')
+    monkeypatch.setattr(app.root, 'clipboard_get', lambda **kwargs: path.as_uri() + '\r\n')
     assert app.on_paste() == 'break'
     assert json.loads(app.input.get('1.0', 'end-1c')) == {'token': 'synthetic'}
 
@@ -480,7 +489,7 @@ def test_paste_reads_uri_list_target_when_string_is_missing(app, tmp_path, monke
     import tkinter as tk
     path = tmp_path / 'uri list.json'
     path.write_text('{}')
-    payload = f'file://{path}\r\n'
+    payload = path.as_uri() + '\r\n'
 
     def fake_get(**kwargs):
         if not kwargs:
